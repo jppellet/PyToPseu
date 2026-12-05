@@ -237,10 +237,12 @@ async function main() {
         .then(async pyodide => {
             pyodide.FS.mkdir('/app');
             pyodide.FS.mkdir('/app/pytopseu');
+            pyodide.FS.mkdir('/app/pytopseu/dictionaries');
 
-            pyodide.FS.writeFile('/app/pytopseu/pseudocode_dictionary.py', pseudocodeDictionaryPythonCode);
-            pyodide.FS.writeFile('/app/pytopseu/english_pseudocode_dictionary.py', englishPseudocodeDictionaryPythonCode);
-            pyodide.FS.writeFile('/app/pytopseu/french_pseudocode_dictionary.py', frenchPseudocodeDictionaryPythonCode);
+            pyodide.FS.writeFile('/app/pytopseu/dictionaries/pseudocode_dictionary.py', pseudocodeDictionaryPythonCode);
+            pyodide.FS.writeFile('/app/pytopseu/dictionaries/english_pseudocode_dictionary.py', englishPseudocodeDictionaryPythonCode);
+            pyodide.FS.writeFile('/app/pytopseu/dictionaries/french_pseudocode_dictionary.py', frenchPseudocodeDictionaryPythonCode);
+
             pyodide.FS.writeFile('/app/pytopseu/common.py', commonPythonCode);
             pyodide.FS.writeFile('/app/pytopseu/pytopseu.py', pyToPseuPythonCode);
             pyodide.FS.writeFile('/app/pytopseu/__init__.py', initPythonCode);
