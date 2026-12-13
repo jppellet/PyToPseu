@@ -1,11 +1,10 @@
 import ast
 import json
 
+from itertools import zip_longest
 from types import EllipsisType, NoneType
 from typing import Callable, Iterable, Iterator, NamedTuple, Type, TypeVar
-
 from typing_extensions import TypeIs
-
 from .common import *
 from .dictionaries.pseudocode_dictionary import PseudocodeDictionary
 
@@ -1395,6 +1394,9 @@ def annotate_code(
     LEFT_COL_HEADER = pseudocode_dictionary.Code
     RIGHT_COL_HEADER = pseudocode_dictionary.Interpretation
 
+    ########################
+    # Prepare source lines #
+    ########################
     src_lines = source.split("\n")
 
     input_continuations: list[int] = []
@@ -1417,10 +1419,32 @@ def annotate_code(
 
     src_lines = list(map(strip_line_annotations, src_lines))
 
+    ##############################
+    # Build abstract syntax tree # → prerequisite for pseudocode lines + handle syntax error
+    ##############################
+    syntax_error_message = ""
+    syntax_error_src = None
+
     try:
-        tree = ast.parse("\n".join(src_lines), type_comments=True)
+        tree = parseTree(src_lines)
     except SyntaxError as e:
-        return None
+        if isinstance(e, IndentationError) and e.msg.startswith("expected an indented block"):
+            #We ignore indented block issues
+            print(f"Ignoring syntax error linked to indented block at line {e.lineno}: {e.msg}")
+            return None
+        
+        try:
+            #try to parse again before the error line, to get a partial tree for the first lines
+            print(f"Handling syntax error at line {e.lineno}: {e.msg}")
+            syntax_error_message = f"Error: {e.msg}"
+            syntax_error_src = e.text
+            syntax_error_index = e.lineno - 1 if e.lineno is not None else 0
+            if 0 <= syntax_error_index < len(src_lines):
+                tree = parseTree(src_lines[:syntax_error_index])
+        except SyntaxError as e:
+            #We don't try again because it probably means the user works inside an indented block.
+            print(f"We give up on next syntax error at line {e.lineno}: {e.msg}")
+            return None
 
     if dump_ast:
         print(ast.dump(tree, indent=4))
@@ -1435,7 +1459,10 @@ def annotate_code(
     if dump_ast:
         analyzer.dump_names()
 
-    lines: list[str] = [""] * (len(src_lines) + 1)
+    ##########################
+    # Build pseudocode lines #
+    ##########################
+    pseu_lines: list[str] = [""] * (len(src_lines) + 1)
     last_line = 0
     output_continuations: list[int] = []
     line_delta = 0
@@ -1444,24 +1471,29 @@ def annotate_code(
             line = last_line
         else:
             line = outstr.line + line_delta
-        line_width = len(lines[line])
+        line_width = len(pseu_lines[line])
         base_indent = (V_BAR + "   ") * outstr.indent
         if line_width + len(outstr.str) > MAX_LINE_WIDTH and outstr.allow_break:
             src_lines.insert(line, "")
             line += 1
             output_continuations.append(PREAMBLE_LENGTH + line)
             line_delta += 1
-            lines.append("")
+            pseu_lines.append("")
             indent = f"{base_indent}{V_BAR}     {CONTINUATION_MARK} "
             out = outstr.str.lstrip()
         else:
-            use_indent = not bool(lines[line])
+            use_indent = not bool(pseu_lines[line])
             indent = base_indent if use_indent else ""
             out = outstr.str
-        lines[line] += f"{indent}{out}"
+        pseu_lines[line] += f"{indent}{out}"
         last_line = line
 
-    lines = lines[1:]  # skip first empty line
+    pseu_lines = pseu_lines[1:]  # skip first empty line
+
+
+    #################
+    # Output format # → link together source code & pseudocode lines (syntax error included)
+    #################
     max_src_width = max(MIN_CODE_WIDTH, max(map(len, src_lines))) + 2
     margin_left_width = 1
     margin_right_width = 3
@@ -1491,8 +1523,12 @@ def annotate_code(
     )
     output_lines.append(header_sep)
     last_index = len(src_lines) - 1
-    for i, (src, pseu) in enumerate(zip(src_lines, lines)):
-        pseu = pseudocode_dictionary.post_process_pseudocode(pseu)
+    for i, (src, pseu) in enumerate(zip_longest(src_lines, pseu_lines)):
+        if syntax_error_src is not None and src.strip() == syntax_error_src.strip():
+            #append syntax error message if any
+            pseu = syntax_error_message
+        else:
+            pseu = pseudocode_dictionary.post_process_pseudocode(pseu)
         code_line = format_code_line(src)
         if i == last_index and len(code_line.strip()) + len(pseu.strip()) == 0:
             # keep last line without annotation if empty, reduces glitches in editor
@@ -1507,6 +1543,8 @@ def annotate_code(
         output_continuations
     )
 
+def parseTree(src_lines):
+    return ast.parse("\n".join(src_lines), type_comments=True)
 
 def annotate_code_and_get_as_json(
     code: str,
